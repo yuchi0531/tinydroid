@@ -168,12 +168,6 @@ fn installed(data: &str, pkg: &str) -> Option<String> {
     }
     None
 }
-/// A package name such as org.example.app, and not a file
-fn is_package(s: &str) -> bool {
-    let l = s.to_lowercase();
-    if l.ends_with(".apk") || l.ends_with(".zip") || l.ends_with(".xapk") || l.ends_with(".apks") || l.ends_with(".apkm") || l.ends_with(".apk+") { return false; }
-    s.split('.').count() >= 2 && s.split('.').all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') && !p.as_bytes()[0].is_ascii_digit())
-}
 /// The browser has started this process with an address. False: another one has it now, or nobody waits for it.
 fn linked(o: &mut Opt) -> bool {
     let Some(u) = &o.link else { return true };
@@ -205,14 +199,13 @@ fn leave(m: &mut Machine) {
 /// How much went to the disk
 fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1} MB", os::written() as f64 / 1048576., disk::ram() as f64 / 1048576.) }
 #[cfg(windows)]
-const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n  --launch PKG     an installed app by its package name, straight away; a package name alone does the same\n  --hide-bars      no status bar: the app has the whole screen\n  --check [FILE]   try out whether everything works on this computer; what comes out is a text\n";
+const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n  --launch PKG     an installed app by its package name, straight away\n  --check [FILE]   try out whether everything works on this computer; what comes out is a text\n";
 #[cfg(not(windows))]
 const FIRST: &str = "  (nothing)        a window with the home screen, on the display that DISPLAY names; --offline: without network\n";
 const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
                    An archive (.xapk .apks .apkm .apk+ .zip) is installed for good, a folder with base.apk and its parts is used where it is
-  --launch PKG     open an installed app by its package name straight away; a package name alone does the same
-  --hide-bars      no status bar: the app has the whole screen, like a native window
+  --launch PKG     open an installed app by its package name straight away
   --net            let apps use the network of this computer
   --proxy URL      reach it through an HTTP proxy
   --no-stats       send no statistics in this run (docs/privacy.md); --no-telemetry is the same
@@ -288,7 +281,6 @@ fn main() {
             "--console" => { o.console = true; i -= 1; }
             "--game" | "--no-game" => { o.cfg.props.push(("tinydroid.game".into(), if a[i - 2] == "--game" { "on" } else { "off" }.into())); i -= 1; }
             "--tv" => { o.cfg.props.push(("tinydroid.tv".into(), "1".into())); tv = true; i -= 1; }
-            "--hide-bars" => { o.cfg.props.push(("tinydroid.bars".into(), "0".into())); i -= 1; }
             "--landscape" => { o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); i -= 1; }
             "--script" => o.script = v,
             "--sys" => o.sys = v,
@@ -322,8 +314,6 @@ fn main() {
             s => { o.apk = s.into(); i -= 1; }
         }
     }
-    // a package name on its own starts that app, as --launch does
-    if o.launch.is_none() && is_package(&o.apk) && !std::path::Path::new(&o.apk).exists() { o.launch = Some(std::mem::take(&mut o.apk)); }
     // a television lies, and is as big for an app whatever it is made of: 960x540 dp
     if tv {
         if !a.iter().any(|x| x == "--size") { (o.cfg.w, o.cfg.h) = (1920, 1080); }
@@ -960,7 +950,6 @@ fn window_first(o: &mut Opt) -> Result<(), String> {
     if o.cfg.net { o.cfg.net = disk::text(format!("{d}\\network")).map_or(true, |s| s.trim() != "0"); }
     if !std::env::args().any(|a| a == "--size" || a == "--tv") { let (x, y, z) = w::fit(); o.cfg.w = x; o.cfg.h = y; if !std::env::args().any(|a| a == "--dpi") { o.cfg.dpi = z; } }
     if let Some((x, y, z)) = sharp(o, &d) { o.cfg.w = x; o.cfg.h = y; o.cfg.dpi = z; }
-    if o.cfg.props.iter().any(|p| p.0 == "tinydroid.bars" && p.1 == "0") { w::nobar(); }
     w::open(o.cfg.w, o.cfg.h, o.cfg.net);
     w::dots(o.cfg.dpi);
     Ok(())
@@ -1104,10 +1093,5 @@ mod tests {
         assert!(super::guarded("java.lang.InternalError: native code stopped: SIGSEGV at 0x724e5ccbad391dc, pc libpairipcore.so+0x42c2c at com.pairip.VMRunner.invoke(VMRunner.java:69)"));
         // the same app can fall for other reasons, and those are to be read
         for s in ["", "java.lang.InternalError: native code stopped: SIGSEGV at 0x0, pc libctr-jni.so+0x10", "java.lang.UnsatisfiedLinkError: dlopen failed: library \"libpairipcore.so\" not found"] { assert!(!super::guarded(s), "{s}"); }
-    }
-    #[test]
-    fn package_names() {
-        for s in ["org.example", "id.tinydroid.home", "a.b_c.d1"] { assert!(super::is_package(s), "{s}"); }
-        for s in ["app.apk", "/tmp/org.example", "org..example", "1org.example", "org.1example", "org. example", "", "single", "org.ex-ample"] { assert!(!super::is_package(s), "{s}"); }
     }
 }
